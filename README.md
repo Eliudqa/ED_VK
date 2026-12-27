@@ -38,13 +38,9 @@ Luego abre en tu navegador: `http://localhost:3000`
 | `LEADER_PASSWORD` | Contraseña inicial de la líder | `yeseaycardi` |
 | `LEADER_NAME` | Nombre visible de la líder | `Yese Aycardi (Líder)` |
 
-## Cómo desplegar en la nube con HTTPS
+## Despliegue en Vercel
 
-Para instalar la PWA y usar la cámara en iPhone/Android, el sitio debe servirse por **HTTPS**. El proyecto incluye:
-- `render.yaml`: listo para desplegar en **Render** con disco persistente para la base de datos, fotos y respaldos.
-- `Dockerfile`: listo para **Railway**, **Fly.io**, o cualquier VPS con Docker.
-
-Recuerda definir `NODE_ENV=production`, `SEED_DEMO=false`, `SHOW_DEMO_HINT=false` y una contraseña segura en `LEADER_PASSWORD`.
+Importa el repositorio con el preset **Other** y define `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `LEADER_PASSWORD` y `NODEJS_HELPERS=0`.
 
 ## Cómo instalar en el celular
 
