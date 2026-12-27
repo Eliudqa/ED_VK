@@ -12,7 +12,7 @@ export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
         <div class="login-card">
           <div class="login-brand">
             <img src="/icons/logo-ipuc.png" alt="Iglesia Pentecostal Unida de Colombia">
-            <h1>Lecciones Vk</h1>
+            <h1>Lecciones</h1>
             <p>Escuela Dominical · IPUC · Año 2027</p>
           </div>
 
@@ -35,7 +35,7 @@ export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
                   autocomplete="username"
                   autocapitalize="none"
                   autocorrect="off"
-                  placeholder="Ej. yeseaycardi o correo@gmail.com"
+                  placeholder="Tu usuario o correo"
                   required
                 >
               </div>
@@ -95,34 +95,6 @@ export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
             </div>
           ` : ''}
 
-          ${showDemoHint && mode === 'login' ? `
-            <details class="demo-box">
-              <summary>Cuentas de prueba locales (toca para rellenar)</summary>
-              <div class="demo-list">
-                <button type="button" class="demo-chip" data-user="yeseaycardi" data-pass="yeseaycardi">
-                  <div>
-                    <strong>Líder (Yese Aycardi)</strong>
-                    <span>Usuario: yeseaycardi · Clave: yeseaycardi</span>
-                  </div>
-                  ${icons.chevronRight}
-                </button>
-                <button type="button" class="demo-chip" data-user="ana" data-pass="Maestro2027!">
-                  <div>
-                    <strong>Ana Martínez (maestra)</strong>
-                    <span>Usuario: ana · Clave: Maestro2027!</span>
-                  </div>
-                  ${icons.chevronRight}
-                </button>
-                <button type="button" class="demo-chip" data-user="carlos" data-pass="Maestro2027!">
-                  <div>
-                    <strong>Carlos Gómez (maestro)</strong>
-                    <span>Usuario: carlos · Clave: Maestro2027!</span>
-                  </div>
-                  ${icons.chevronRight}
-                </button>
-              </div>
-            </details>
-          ` : ''}
         </div>
       </div>
     `;

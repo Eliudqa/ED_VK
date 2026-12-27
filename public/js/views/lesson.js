@@ -41,6 +41,7 @@ export async function renderLesson(container, { lessonId, user, setHeader, updat
   const canEditContent = () => isLeader || (lesson.estado === 'borrador' || lesson.estado === 'con_observaciones');
 
   // Smart default mode: open "Fotos" if lesson already has photos and no text fields filled
+  let leaderEditing = false;
   let uploadMode = (lesson.photos.length > 0 && filledTextCount() === 0) ? 'photos' : 'manual';
 
   setHeader({
@@ -62,7 +63,7 @@ export async function renderLesson(container, { lessonId, user, setHeader, updat
   }
 
   function render() {
-    const editable = canEditContent();
+    const editable = isLeader ? leaderEditing : canEditContent();
     const obsText = (lesson.observaciones_lider || '').trim();
     const textCount = filledTextCount();
     const photoCount = lesson.photos.length;
@@ -128,7 +129,7 @@ export async function renderLesson(container, { lessonId, user, setHeader, updat
 
     const photosGalleryHtml = photoCount === 0
       ? `<div style="padding:18px;text-align:center;color:var(--ink-muted);background:var(--surface-muted);border-radius:12px;font-size:13.5px;">
-           Aún no has subido fotos para esta lección.
+           Esta lección no tiene fotos.
          </div>`
       : `<div class="photo-grid">
            ${lesson.photos.map((p, idx) => `
@@ -152,7 +153,7 @@ export async function renderLesson(container, { lessonId, user, setHeader, updat
         <button type="button" id="save-draft-btn" class="btn btn-secondary">
           ${icons.save} ${isLeader ? 'Guardar cambios' : 'Guardar borrador'}
         </button>
-        ${(!isLeader || lesson.estado === 'borrador' || lesson.estado === 'con_observaciones') ? `
+        ${!isLeader ? `
           <button type="button" id="submit-lesson-btn" class="btn btn-primary">
             ${icons.send} Enviar a revisión
           </button>
@@ -164,7 +165,7 @@ export async function renderLesson(container, { lessonId, user, setHeader, updat
     const contentSectionHtml = editable ? `
       <div class="card">
         <div class="section-header" style="margin-top:0;margin-bottom:8px;">
-          <h3 class="section-title">¿Cómo quieres subir la lección?</h3>
+          <h3 class="section-title">${isLeader ? 'Editar contenido' : '¿Cómo quieres subir la lección?'}</h3>
           <span id="autosave-note" class="autosave-note ${dirty ? 'dirty' : ''}">
             ${dirty ? 'Cambios sin guardar' : 'Elige una opción'}
           </span>
@@ -244,6 +245,7 @@ export async function renderLesson(container, { lessonId, user, setHeader, updat
         ${actionBarHtml}
       </div>
     ` : `
+      ${isLeader ? `<button type="button" id="leader-edit-btn" class="btn btn-secondary" style="margin-bottom:12px;">Editar contenido</button>` : ''}
       ${(textCount > 0 || photoCount === 0) ? `
         <div class="card">
           <div class="section-header" style="margin-top:0;">
@@ -481,6 +483,11 @@ export async function renderLesson(container, { lessonId, user, setHeader, updat
 
   function bindEvents() {
     // Switch between "Escribir lección" and "Subir fotos" without losing edits
+    container.querySelector('#leader-edit-btn')?.addEventListener('click', () => {
+      leaderEditing = true;
+      render();
+    });
+
     container.querySelectorAll('[data-upload-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextMode = btn.dataset.uploadMode;

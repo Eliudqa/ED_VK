@@ -22,7 +22,7 @@ let currentBackHash = null;
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch((err) => {
-      console.warn('[Lecciones Vk] SW no registrado:', err);
+      console.warn('[Lecciones] SW no registrado:', err);
     });
   });
 }
@@ -36,7 +36,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 window.addEventListener('appinstalled', () => {
   deferredInstallPrompt = null;
-  showToast('¡Lecciones Vk instalada en tu dispositivo!', 'success');
+  showToast('¡Lecciones instalada en tu dispositivo!', 'success');
   updateInstallButtons();
 });
 
@@ -106,9 +106,9 @@ function setHeader({ title, subtitle = '', back = null }) {
   }
   if (backBtn) backBtn.style.display = back ? 'inline-flex' : 'none';
   if (miniLogo) miniLogo.style.display = back ? 'none' : 'block';
-  document.title = title && title !== 'Lecciones Vk'
-    ? `${title} · Lecciones Vk`
-    : 'Lecciones Vk — Escuela Dominical 2027';
+  document.title = title && title !== 'Lecciones'
+    ? `${title} · Lecciones`
+    : 'Lecciones — Escuela Dominical 2027';
 }
 
 function renderShell(activeSection) {
@@ -128,9 +128,9 @@ function renderShell(activeSection) {
     <div class="app-shell">
       <aside class="sidebar">
         <div class="sidebar-brand">
-          <img src="/icons/logo-ipuc.png" alt="IPUC · Lecciones Vk">
+          <img src="/icons/logo-ipuc.png" alt="IPUC · Lecciones">
           <div>
-            <div class="sidebar-brand-title">Lecciones Vk</div>
+            <div class="sidebar-brand-title">Lecciones</div>
             <div class="sidebar-brand-sub">Escuela Dominical · IPUC</div>
           </div>
         </div>
@@ -155,9 +155,9 @@ function renderShell(activeSection) {
             <button type="button" id="topbar-back-btn" class="icon-btn" style="display:none;" aria-label="Volver">
               ${icons.back}
             </button>
-            <img id="topbar-mini-logo" class="topbar-brand-mini" src="/icons/logo-ipuc.png" alt="IPUC · Lecciones Vk">
+            <img id="topbar-mini-logo" class="topbar-brand-mini" src="/icons/logo-ipuc.png" alt="IPUC · Lecciones">
             <div class="topbar-title-wrap">
-              <h1 id="topbar-title" class="topbar-title">Lecciones Vk</h1>
+              <h1 id="topbar-title" class="topbar-title">Lecciones</h1>
               <p id="topbar-subtitle" class="topbar-subtitle" style="display:none;"></p>
             </div>
             <div class="topbar-actions">
@@ -197,7 +197,7 @@ function renderShell(activeSection) {
 
 function showLoginScreen() {
   currentUser = null;
-  document.title = 'Iniciar sesión · Lecciones Vk';
+  document.title = 'Iniciar sesión · Lecciones';
   renderLogin(appRoot, {
     showDemoHint,
     onInstallClick: handleInstallClick,
@@ -231,7 +231,7 @@ async function route() {
 
     if (hash === '#/' || hash === '' || hash === '#') {
       renderShell('home');
-      setHeader({ title: 'Lecciones Vk', subtitle: 'Escuela Dominical 2027', back: null });
+      setHeader({ title: 'Lecciones', subtitle: 'Escuela Dominical 2027', back: null });
       await renderCategories(document.getElementById('main-content'), {
         user: currentUser,
         navigate,

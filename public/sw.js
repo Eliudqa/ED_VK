@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lecciones-vk-v5';
+const CACHE_NAME = 'lecciones-vk-v5-2';
 const APP_SHELL = [
   '/',
   '/index.html',

@@ -38,8 +38,8 @@ export async function renderAccount(container, { user, onLogout, onInstallClick 
         </div>
         <p style="margin:0 0 12px;font-size:14px;color:var(--ink-secondary);">
           ${isStandalonePwa()
-            ? 'Lecciones Vk ya está instalada en tu dispositivo.'
-            : 'Instala Lecciones Vk en la pantalla de inicio de tu iPhone o Android para abrirla como app.'}
+            ? 'Lecciones ya está instalada en tu dispositivo.'
+            : 'Instala Lecciones en la pantalla de inicio de tu iPhone o Android para abrirla como app.'}
         </p>
         <button type="button" id="acc-install-btn" class="btn btn-secondary">
           ${icons.phone} ${isStandalonePwa() ? 'Ver estado' : 'Instalar en mi celular'}
@@ -65,32 +65,7 @@ export async function renderAccount(container, { user, onLogout, onInstallClick 
       </div>
 
       ${isLeader ? `
-        <div class="card">
-          <div class="section-header" style="margin-top:0;">
-            <h3 class="section-title">${icons.database} Respaldos de la base de datos</h3>
-            <button type="button" id="create-backup-btn" class="btn btn-secondary btn-sm">
-              Crear respaldo
-            </button>
-          </div>
-          <p style="margin:0 0 10px;font-size:13.5px;color:var(--ink-secondary);">
-            Se generan respaldos automáticos cada 6 horas y se conservan los últimos 30.
-          </p>
-          <div id="backup-list">
-            ${backups.length === 0
-              ? `<div style="font-size:13.5px;color:var(--ink-muted);">Aún no hay respaldos guardados.</div>`
-              : backups.slice(0, 8).map((b) => `
-                <div class="backup-row">
-                  <div style="min-width:0;">
-                    <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(b.filename)}</div>
-                    <div style="font-size:12px;color:var(--ink-muted);">${esc(formatDateTime(b.created_at))} · ${formatBytes(b.size_bytes)}</div>
-                  </div>
-                  <a class="btn btn-ghost btn-sm" href="/api/backups/${encodeURIComponent(b.filename)}" download>
-                    ${icons.download} Bajar
-                  </a>
-                </div>
-              `).join('')}
-          </div>
-        </div>
+        
       ` : ''}
 
       <div class="card">

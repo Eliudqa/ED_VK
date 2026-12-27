@@ -46,9 +46,9 @@ async function runScheduledBackup(reason = 'auto') {
       if (Date.now() - lastMs < 12 * 60 * 60 * 1000) return;
     }
     const info = await createBackup(db, paths.backupsDir, reason);
-    console.log(`[Lecciones Vk] Respaldo automático creado: ${info.filename}`);
+    console.log(`[Lecciones] Respaldo automático creado: ${info.filename}`);
   } catch (err) {
-    console.error('[Lecciones Vk] Error al crear respaldo automático:', err);
+    console.error('[Lecciones] Error al crear respaldo automático:', err);
   }
 }
 
@@ -134,7 +134,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  Lecciones Vk listo en http://localhost:${PORT}`);
+  console.log(`\n  Lecciones listo en http://localhost:${PORT}`);
   console.log(`  Datos y respaldos: ${DATA_DIR}\n`);
 });
 

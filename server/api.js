@@ -32,6 +32,7 @@ import {
   safeFilename,
   sendJson,
   verifyCsrf,
+  getSundaysOfYear,
 } from './helpers.js';
 
 function countPendingReview(db) {
@@ -48,7 +49,7 @@ function lessonHasContent(db, lesson) {
 function assertCanViewLesson(user, lesson) {
   if (!lesson) throw new HttpError(404, 'La lección no existe.', 'NOT_FOUND');
   if (user.role === 'lider') return;
-  if (lesson.maestro_id !== user.id) {
+  if (lesson.maestro_id !== null && lesson.maestro_id !== user.id) {
     throw new HttpError(403, 'No tienes permiso para ver esta lección.', 'FORBIDDEN');
   }
 }
@@ -56,11 +57,11 @@ function assertCanViewLesson(user, lesson) {
 function assertCanEditLessonContent(user, lesson) {
   if (!lesson) throw new HttpError(404, 'La lección no existe.', 'NOT_FOUND');
   if (user.role === 'lider') return;
-  if (lesson.maestro_id !== user.id) {
+  if (lesson.maestro_id !== null && lesson.maestro_id !== user.id) {
     throw new HttpError(403, 'Solo puedes editar las lecciones que tienes asignadas.', 'FORBIDDEN');
   }
   if (lesson.estado === 'aprobada') {
-    throw new HttpError(403, 'Esta lección ya fue aprobada y está bloqueada.', 'LESSON_LOCKED');
+    throw new HttpError(403, 'Esta lección ya fue aprobada y está en modo lectura.', 'LESSON_LOCKED');
   }
   if (lesson.estado === 'enviada') {
     throw new HttpError(403, 'Esta lección está en revisión. Espera la respuesta de la líder para editarla.', 'LESSON_IN_REVIEW');
@@ -293,6 +294,20 @@ export async function handleApiRequest(req, res, url, ctx) {
       return sendJson(res, 200, { ok: true });
     }
 
+    if (method === 'POST' && pathname === '/api/categories') {
+      if (user.role !== 'lider') throw new HttpError(403, 'Solo la líder puede crear clases.');
+      const body = await readJsonBody(req);
+      const name = String(body.name || '').trim().slice(0, 60);
+      if (!name) throw new HttpError(400, 'Escribe el nombre de la clase.');
+      if (db.prepare('SELECT id FROM categories WHERE LOWER(name) = LOWER(?)').get(name)) throw new HttpError(409, 'Ya existe una clase con ese nombre.');
+      const info = db.prepare('INSERT INTO categories (slug, name, description, color, sort_order) VALUES (?, ?, ?, ?, ?)')
+        .run(`clase-${Date.now()}`, name, String(body.description || '').trim().slice(0, 120), '#0F766E', 100);
+      const insert = db.prepare('INSERT INTO lessons (category_id, year, month, sunday_date, week_index, updated_at) VALUES (?, 2027, ?, ?, ?, ?)');
+      const now = new Date().toISOString();
+      for (const s of getSundaysOfYear(2027)) insert.run(Number(info.lastInsertRowid), s.month, s.date, s.weekIndex, now);
+      return sendJson(res, 201, { ok: true });
+    }
+
     // Categories summary (Screen 2)
     if (method === 'GET' && pathname === '/api/categories') {
       const isLeader = user.role === 'lider';
@@ -318,7 +333,7 @@ export async function handleApiRequest(req, res, url, ctx) {
                     SUM(CASE WHEN l.estado = 'con_observaciones' THEN 1 ELSE 0 END) AS con_observaciones,
                     SUM(CASE WHEN l.estado = 'borrador' THEN 1 ELSE 0 END) AS borrador
              FROM categories c
-             JOIN lessons l ON l.category_id = c.id AND l.maestro_id = ?
+             JOIN lessons l ON l.category_id = c.id AND (l.maestro_id = ? OR l.maestro_id IS NULL)
              GROUP BY c.id
              ORDER BY c.sort_order ASC`
           ).all(user.id);
@@ -349,7 +364,7 @@ export async function handleApiRequest(req, res, url, ctx) {
             `SELECT l.id, l.sunday_date, l.tema, l.estado, c.name AS category_name, c.color AS category_color
              FROM lessons l
              JOIN categories c ON c.id = l.category_id
-             WHERE l.maestro_id = ? AND l.estado != 'aprobada'
+             WHERE (l.maestro_id = ? OR l.maestro_id IS NULL) AND l.estado != 'aprobada'
              ORDER BY CASE WHEN l.estado = 'con_observaciones' THEN 0 ELSE 1 END, l.sunday_date ASC
              LIMIT 1`
           ).get(user.id);
@@ -374,7 +389,7 @@ export async function handleApiRequest(req, res, url, ctx) {
       const isLeader = user.role === 'lider';
       if (!isLeader) {
         const assignedCount = db.prepare(
-          'SELECT COUNT(*) AS c FROM lessons WHERE category_id = ? AND maestro_id = ?'
+          'SELECT COUNT(*) AS c FROM lessons WHERE category_id = ? AND (maestro_id = ? OR maestro_id IS NULL)'
         ).get(catId, user.id).c;
         if (assignedCount === 0) {
           throw new HttpError(403, 'No tienes lecciones asignadas en esta categoría.', 'FORBIDDEN');
@@ -402,7 +417,7 @@ export async function handleApiRequest(req, res, url, ctx) {
                     SUM(CASE WHEN estado = 'con_observaciones' THEN 1 ELSE 0 END) AS con_observaciones,
                     SUM(CASE WHEN estado = 'borrador' THEN 1 ELSE 0 END) AS borrador
              FROM lessons
-             WHERE category_id = ? AND maestro_id = ?
+             WHERE category_id = ? AND (maestro_id = ? OR maestro_id IS NULL)
              GROUP BY month
              ORDER BY month ASC`
           ).all(catId, user.id);
@@ -452,7 +467,7 @@ export async function handleApiRequest(req, res, url, ctx) {
                     l.updated_at
              FROM lessons l
              LEFT JOIN users m ON m.id = l.maestro_id
-             WHERE l.category_id = ? AND l.month = ? AND l.maestro_id = ?
+             WHERE l.category_id = ? AND l.month = ? AND (l.maestro_id = ? OR l.maestro_id IS NULL)
              ORDER BY l.sunday_date ASC`
           ).all(catId, month, user.id);
 
@@ -533,6 +548,8 @@ export async function handleApiRequest(req, res, url, ctx) {
           }
         }
       }
+
+      if (user.role === 'maestro' && !maestroId) maestroId = user.id;
 
       const now = new Date().toISOString();
       db.prepare(
@@ -678,9 +695,8 @@ export async function handleApiRequest(req, res, url, ctx) {
         : `foto.${detected.ext}`;
       const originalName = safeFilename(rawName, `foto.${detected.ext}`);
       const storageName = `${crypto.randomUUID()}.${detected.ext}`;
-      const destPath = path.join(paths.uploadsDir, storageName);
-
-      fs.writeFileSync(destPath, buf);
+      if (user.role === 'maestro') db.prepare('UPDATE lessons SET maestro_id = COALESCE(maestro_id, ?) WHERE id = ?').run(user.id, lessonId);
+      db.prepare('INSERT INTO photo_blobs (storage_name, data) VALUES (?, ?)').run(storageName, buf);
       const now = new Date().toISOString();
 
       try {
@@ -705,7 +721,7 @@ export async function handleApiRequest(req, res, url, ctx) {
           },
         });
       } catch (err) {
-        try { fs.unlinkSync(destPath); } catch { /* ignore */ }
+        db.prepare('DELETE FROM photo_blobs WHERE storage_name = ?').run(storageName);
         throw err;
       }
     }
@@ -727,32 +743,26 @@ export async function handleApiRequest(req, res, url, ctx) {
 
       if (method === 'GET') {
         assertCanViewLesson(user, photo);
-        const filePath = path.join(paths.uploadsDir, path.basename(photo.storage_name));
-        if (!fs.existsSync(filePath)) throw new HttpError(404, 'Archivo de imagen no encontrado.');
-
-        const stat = fs.statSync(filePath);
+        const blob = db.prepare('SELECT data FROM photo_blobs WHERE storage_name = ?').get(photo.storage_name);
+        if (!blob) throw new HttpError(404, 'Archivo de imagen no encontrado.');
+        const bytes = Buffer.from(blob.data);
         res.writeHead(200, {
           'Content-Type': photo.mime_type,
-          'Content-Length': stat.size,
+          'Content-Length': bytes.length,
           'Cache-Control': 'private, max-age=86400',
           'X-Content-Type-Options': 'nosniff',
           'Content-Disposition': `inline; filename="${safeFilename(photo.original_name, 'foto')}"`,
         });
-        fs.createReadStream(filePath).pipe(res);
+        res.end(bytes);
         return;
       }
 
       if (method === 'DELETE') {
         assertCanEditLessonContent(user, photo);
-        const filePath = path.join(paths.uploadsDir, path.basename(photo.storage_name));
         db.prepare('DELETE FROM lesson_photos WHERE id = ?').run(photoId);
         db.prepare('UPDATE lessons SET updated_at = ?, updated_by_id = ? WHERE id = ?')
           .run(new Date().toISOString(), user.id, photo.lesson_id);
-        try {
-          if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-        } catch {
-          // ignore disk cleanup failure
-        }
+        db.prepare('DELETE FROM photo_blobs WHERE storage_name = ?').run(photo.storage_name);
         return sendJson(res, 200, { ok: true });
       }
     }
@@ -780,7 +790,7 @@ export async function handleApiRequest(req, res, url, ctx) {
         params.push(categoryId);
       }
       if (maestroId) {
-        where.push('l.maestro_id = ?');
+        where.push('(l.maestro_id = ? OR l.maestro_id IS NULL)');
         params.push(maestroId);
       }
 
@@ -1032,6 +1042,7 @@ export async function handleApiRequest(req, res, url, ctx) {
 
     if (method === 'POST' && pathname === '/api/backups') {
       requireLeader(user);
+      if (paths.remote) throw new HttpError(501, 'Los respaldos se gestionan desde Turso.');
       const backup = await createBackup(db, paths.backupsDir, 'manual');
       return sendJson(res, 201, { backup, backups: listBackups(paths.backupsDir) });
     }
@@ -1059,7 +1070,7 @@ export async function handleApiRequest(req, res, url, ctx) {
     if (err instanceof HttpError) {
       return sendJson(res, err.status, { error: err.message, code: err.code });
     }
-    console.error('[Lecciones Vk API Error]', err);
+    console.error('[Lecciones API Error]', err);
     return sendJson(res, 500, { error: 'Ocurrió un error interno en el servidor.', code: 'INTERNAL_ERROR' });
   }
 }

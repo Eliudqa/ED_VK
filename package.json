@@ -11,5 +11,8 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "icons": "node scripts/generate-icons.js"
+  },
+  "dependencies": {
+    "libsql": "^0.5.29"
   }
 }

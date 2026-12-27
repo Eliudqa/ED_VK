@@ -1,5 +1,5 @@
 export const MAX_JSON_BYTES = 1024 * 1024; // 1 MB
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB (Vercel admite 4.5 MB por petición)
 
 export const LESSON_TEXT_FIELDS = [
   'tema',

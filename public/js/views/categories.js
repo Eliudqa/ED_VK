@@ -23,7 +23,7 @@ export async function renderCategories(container, { user, navigate, updateBadge 
           <h2 class="hero-greeting">Hola, ${esc(firstName)}</h2>
           <p class="hero-sub">
             ${isLeader
-              ? `Resumen general de las 5 categorías · ${data.year}`
+              ? `Resumen general de las ${data.categories.length} clases · ${data.year}`
               : `Tus lecciones asignadas · Año ${data.year}`}
           </p>
         </div>
@@ -109,6 +109,26 @@ export async function renderCategories(container, { user, navigate, updateBadge 
       </div>
     `}
   `;
+
+  if (isLeader) {
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'btn btn-secondary';
+    add.textContent = '+ Crear clase';
+    add.style.marginTop = '14px';
+    add.addEventListener('click', async () => {
+      const name = prompt('Nombre de la nueva clase');
+      if (!name?.trim()) return;
+      const res = await fetch('/api/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'LeccionesVk' },
+        body: JSON.stringify({ name }),
+      });
+      if (res.ok) location.reload();
+      else alert((await res.json()).error || 'No se pudo crear la clase.');
+    });
+    container.append(add);
+  }
 
   container.querySelector('#quick-next-btn')?.addEventListener('click', () => {
     navigate(`#/lesson/${data.nextLesson.id}`);

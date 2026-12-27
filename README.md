@@ -1,4 +1,4 @@
-# Lecciones Vk — Escuela Dominical 2027 (Web Instalable / PWA)
+# Lecciones — Escuela Dominical 2027 (Web Instalable / PWA)
 
 Aplicación web instalable (**PWA**) diseñada especialmente para celular (iPhone y Android) y computadora. Permite a los maestros de escuela dominical subir las lecciones de los **52 domingos de 2027** en las **5 categorías** (260 lecciones en total) y a la líder revisarlas, dejar observaciones, devolverlas o aprobarlas.
 
@@ -24,17 +24,6 @@ npm start
 ```
 
 Luego abre en tu navegador: `http://localhost:3000`
-
-### Cuentas de prueba locales (solo cuando `SEED_DEMO` no es `false`)
-
-| Rol | Usuario | Contraseña |
-| --- | --- | --- |
-| Líder (administradora) | `yeseaycardi` | `yeseaycardi` |
-| Maestra (ejemplo) | `ana` | `Maestro2027!` |
-| Maestro (ejemplo) | `carlos` | `Maestro2027!` |
-
-> Los maestros también pueden **crear su propia cuenta** desde la pestaña *Crear cuenta* (confirmando su contraseña). La sesión queda iniciada automáticamente por 180 días (renovación deslizante).
-> Puedes cambiar tu contraseña en **Mi cuenta → Cambiar contraseña**.
 
 ## Variables de entorno (para producción en la nube)
 

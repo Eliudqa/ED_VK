@@ -14,7 +14,7 @@ export function showInstallGuide(deferredPrompt, onInstalled = null) {
       title: 'Ya está instalada',
       contentHtml: `
         <p style="margin:0;color:var(--ink-secondary);">
-          <strong>Lecciones Vk</strong> ya está instalada en tu dispositivo y lista para usar como aplicación.
+          <strong>Lecciones</strong> ya está instalada en tu dispositivo y lista para usar como aplicación.
         </p>
         <div class="modal-footer">
           <button type="button" class="btn btn-primary" data-modal-close>Entendido</button>
@@ -34,7 +34,7 @@ export function showInstallGuide(deferredPrompt, onInstalled = null) {
 
   const ios = isIosDevice();
   openModal({
-    title: 'Instalar Lecciones Vk',
+    title: 'Instalar Lecciones',
     contentHtml: ios ? `
       <p style="margin:0 0 12px;color:var(--ink-secondary);">
         En <strong>iPhone o iPad (Safari)</strong> sigue estos pasos para agregarla a tu pantalla de inicio:
@@ -71,7 +71,7 @@ export function showInstallGuide(deferredPrompt, onInstalled = null) {
         </div>
         <div class="install-step">
           <span class="install-step-num">3</span>
-          <div>Confirma pulsando <strong>“Instalar”</strong>. Aparecerá el ícono de Lecciones Vk junto a tus apps.</div>
+          <div>Confirma pulsando <strong>“Instalar”</strong>. Aparecerá el ícono de Lecciones junto a tus apps.</div>
         </div>
       </div>
       <div class="modal-footer">
