@@ -183,23 +183,17 @@ export function initDatabase(dataDir) {
   // Seed all 52 Sundays of 2027 x 5 categories = 260 lessons (idempotent)
   const categories = db.prepare('SELECT id, slug FROM categories ORDER BY sort_order').all();
   const sundays = getSundaysOfYear(APP_YEAR);
-  const insertLesson = db.prepare(
-    `INSERT OR IGNORE INTO lessons (category_id, year, month, sunday_date, week_index, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  );
-
+  // Una sola instrucción para todas las filas: Turso corta las transacciones a los 5 s
+  // y 260 inserciones remotas, una por una, no alcanzan a terminar.
   const total = db.prepare('SELECT COUNT(*) AS c FROM lessons WHERE year = ?').get(APP_YEAR).c;
-  db.exec('BEGIN');
-  try {
-    for (const cat of total < categories.length * sundays.length ? categories : []) {
-      for (const s of sundays) {
-        insertLesson.run(cat.id, APP_YEAR, s.month, s.date, s.weekIndex, now);
-      }
-    }
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
+  if (total < categories.length * sundays.length) {
+    const rows = categories.flatMap((cat) =>
+      sundays.map((s) => [cat.id, APP_YEAR, s.month, s.date, s.weekIndex, now])
+    );
+    db.prepare(
+      `INSERT OR IGNORE INTO lessons (category_id, year, month, sunday_date, week_index, updated_at)
+       VALUES ${rows.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')}`
+    ).run(...rows.flat());
   }
 
   // Seed or migrate default Leader account to requested credentials

@@ -18,7 +18,11 @@ async function handleResponse(res, expectJson = true) {
   }
 
   if (!res.ok) {
-    const err = new Error(data?.error || 'No se pudo completar la operación.');
+    const err = new Error(
+      typeof data?.error === 'string'
+        ? data.error
+        : data?.error?.message || `No se pudo completar la operación (error ${res.status}).`
+    );
     err.status = res.status;
     err.code = data?.code || 'ERROR';
     throw err;
