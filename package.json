@@ -1,0 +1,15 @@
+{
+  "name": "lecciones-vk",
+  "version": "1.0.0",
+  "description": "Aplicación web instalable (PWA) para gestionar y revisar lecciones de Escuela Dominical 2027.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "icons": "node scripts/generate-icons.js"
+  }
+}

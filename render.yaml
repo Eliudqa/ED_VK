@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: lecciones-vk
+    runtime: node
+    plan: starter
+    buildCommand: ""
+    startCommand: node server/index.js
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data/lecciones-vk
+      - key: SHOW_DEMO_HINT
+        value: "false"
+      - key: SEED_DEMO
+        value: "false"
+      - key: LEADER_USERNAME
+        value: yeseaycardi
+      - key: LEADER_PASSWORD
+        sync: false
+    disk:
+      name: lecciones-vk-data
+      mountPath: /var/data/lecciones-vk
+      sizeGB: 5
