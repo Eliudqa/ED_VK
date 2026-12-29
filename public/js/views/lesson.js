@@ -35,10 +35,11 @@ export async function renderLesson(container, { lessonId, user, setHeader, updat
   let lesson = data.lesson;
   const teachers = data.teachers || [];
   const isLeader = user.role === 'lider';
+  const isEdLeader = user.role === 'lider_ed';
   let dirty = false;
 
   const filledTextCount = () => TEXT_FIELDS.filter((f) => (lesson[f.key] || '').trim().length > 0).length;
-  const canEditContent = () => isLeader || (lesson.estado === 'borrador' || lesson.estado === 'con_observaciones');
+  const canEditContent = () => isLeader || (!isEdLeader && (lesson.estado === 'borrador' || lesson.estado === 'con_observaciones'));
 
   // Smart default mode: open "Fotos" if lesson already has photos and no text fields filled
   let leaderEditing = false;
@@ -69,6 +70,16 @@ export async function renderLesson(container, { lessonId, user, setHeader, updat
     const photoCount = lesson.photos.length;
 
     const statusStripHtml = (() => {
+      if (isEdLeader) {
+        return `
+          <div class="status-strip info">
+            <img src="/icons/ninos-ed.png" alt="Escuela Dominical" class="status-strip-img">
+            <div class="status-strip-body">
+              <div class="status-strip-title">${icons.book} Modo supervisión</div>
+              <div class="status-strip-sub">Aquí puedes revisar toda la información de la lección.</div>
+            </div>
+          </div>`;
+      }
       if (lesson.estado === 'aprobada') {
         return `
           <div class="status-strip success">
@@ -250,7 +261,7 @@ export async function renderLesson(container, { lessonId, user, setHeader, updat
         <div class="card">
           <div class="section-header" style="margin-top:0;">
             <h3 class="section-title">Contenido de la lección</h3>
-            <span class="autosave-note">Modo lectura</span>
+            ${isEdLeader ? '' : '<span class="autosave-note">Modo lectura</span>'}
           </div>
           ${textCount === 0
             ? `<div style="font-size:14px;color:var(--ink-muted);">Esta lección fue subida mediante fotos.</div>`

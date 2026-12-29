@@ -12,9 +12,7 @@ const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(ROOT_DIR, 'data'));
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
-const SHOW_DEMO_HINT = process.env.SHOW_DEMO_HINT !== undefined
-  ? process.env.SHOW_DEMO_HINT === 'true'
-  : process.env.NODE_ENV !== 'production';
+const SHOW_DEMO_HINT = false;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',

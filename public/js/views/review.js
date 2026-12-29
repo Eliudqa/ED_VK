@@ -39,8 +39,8 @@ export async function renderReview(container, { navigate, updateBadge }) {
       </div>
 
       <div class="filters-row">
-        <select id="filter-category" class="select" aria-label="Filtrar por categoría">
-          <option value="">Todas las categorías</option>
+        <select id="filter-category" class="select" aria-label="Filtrar por clase">
+          <option value="">Todas las clases</option>
           ${data.categories.map((c) => `
             <option value="${c.id}" ${String(categoryId) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>
           `).join('')}
@@ -60,7 +60,7 @@ export async function renderReview(container, { navigate, updateBadge }) {
           <h3>${estado === 'enviada' ? '¡Todo al día!' : 'Sin resultados'}</h3>
           <p>${estado === 'enviada'
             ? 'No hay lecciones pendientes de revisión con los filtros seleccionados.'
-            : 'Prueba cambiando la categoría o el maestro.'}</p>
+            : 'Prueba cambiando la clase o el maestro.'}</p>
         </div>
       ` : `
         <div class="sunday-list">

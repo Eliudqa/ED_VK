@@ -9,7 +9,10 @@ import {
   destroySession,
   getAuthenticatedUser,
   hashPassword,
+  isAnyLeader,
+  isLessonLeader,
   recordLoginFailure,
+  requireAnyLeader,
   requireAuth,
   requireLeader,
   revokeUserSessions,
@@ -26,6 +29,7 @@ import {
   VALID_STATUSES,
   cleanText,
   detectImageType,
+  normalizeChurchCode,
   parseIntId,
   readJsonBody,
   readRawBody,
@@ -35,7 +39,15 @@ import {
   getSundaysOfYear,
 } from './helpers.js';
 
-function countPendingReview(db) {
+function countPendingReview(db, churchId = null) {
+  if (churchId) {
+    return db.prepare(
+      `SELECT COUNT(*) AS c
+       FROM lessons l
+       JOIN categories c ON c.id = l.category_id
+       WHERE l.estado = 'enviada' AND c.church_id = ?`
+    ).get(churchId).c;
+  }
   return db.prepare("SELECT COUNT(*) AS c FROM lessons WHERE estado = 'enviada'").get().c;
 }
 
@@ -48,7 +60,10 @@ function lessonHasContent(db, lesson) {
 
 function assertCanViewLesson(user, lesson) {
   if (!lesson) throw new HttpError(404, 'La lección no existe.', 'NOT_FOUND');
-  if (user.role === 'lider') return;
+  if (user.church_id && lesson.church_id && lesson.church_id !== user.church_id) {
+    throw new HttpError(403, 'Esta lección pertenece a otra congregación.', 'FORBIDDEN');
+  }
+  if (isAnyLeader(user)) return;
   if (lesson.maestro_id !== null && lesson.maestro_id !== user.id) {
     throw new HttpError(403, 'No tienes permiso para ver esta lección.', 'FORBIDDEN');
   }
@@ -56,7 +71,13 @@ function assertCanViewLesson(user, lesson) {
 
 function assertCanEditLessonContent(user, lesson) {
   if (!lesson) throw new HttpError(404, 'La lección no existe.', 'NOT_FOUND');
-  if (user.role === 'lider') return;
+  if (user.church_id && lesson.church_id && lesson.church_id !== user.church_id) {
+    throw new HttpError(403, 'Esta lección pertenece a otra congregación.', 'FORBIDDEN');
+  }
+  if (user.role === 'lider_ed') {
+    throw new HttpError(403, 'Tu cuenta no tiene permiso para hacer este cambio.', 'FORBIDDEN');
+  }
+  if (isLessonLeader(user)) return;
   if (lesson.maestro_id !== null && lesson.maestro_id !== user.id) {
     throw new HttpError(403, 'Solo puedes editar las lecciones que tienes asignadas.', 'FORBIDDEN');
   }
@@ -150,7 +171,7 @@ export async function handleApiRequest(req, res, url, ctx) {
           pendingReviewCount: 0,
         });
       }
-      const pendingReviewCount = user.role === 'lider' ? countPendingReview(db) : 0;
+      const pendingReviewCount = isAnyLeader(user) ? countPendingReview(db, user.church_id) : 0;
       return sendJson(res, 200, {
         user: sanitizeUser(user),
         showDemoHint,
@@ -174,9 +195,11 @@ export async function handleApiRequest(req, res, url, ctx) {
       checkLoginRateLimit(rateKey);
 
       const user = db.prepare(
-        `SELECT id, username, email, password_hash, full_name, role, active, created_at
-         FROM users
-         WHERE LOWER(username) = ? OR (email IS NOT NULL AND LOWER(email) = ?)`
+        `SELECT u.id, u.username, u.email, u.password_hash, u.full_name, u.role, u.active, u.church_id, u.created_at,
+                ch.slug AS church_slug, ch.name AS church_name, ch.full_name AS church_full_name
+         FROM users u
+         LEFT JOIN churches ch ON ch.id = u.church_id
+         WHERE LOWER(u.username) = ? OR (u.email IS NOT NULL AND LOWER(u.email) = ?)`
       ).get(identifier, identifier);
 
       if (!user || !verifyPassword(password, user.password_hash)) {
@@ -190,7 +213,7 @@ export async function handleApiRequest(req, res, url, ctx) {
 
       clearLoginFailure(rateKey);
       const session = createSession(db, user.id, req);
-      const pendingReviewCount = user.role === 'lider' ? countPendingReview(db) : 0;
+      const pendingReviewCount = isAnyLeader(user) ? countPendingReview(db, user.church_id) : 0;
 
       return sendJson(
         res,
@@ -200,14 +223,33 @@ export async function handleApiRequest(req, res, url, ctx) {
       );
     }
 
-    // Self-registration for teachers (always role = 'maestro')
+    // Self-registration for teachers (requires valid 8-char church code; always role = 'maestro')
     if (method === 'POST' && pathname === '/api/auth/register') {
       const body = await readJsonBody(req);
+      const churchCode = normalizeChurchCode(body.church_code);
       const fullName = cleanText(body.full_name, 100).trim();
       const rawUsername = cleanText(body.username, 50).trim().toLowerCase();
       const rawEmail = cleanText(body.email, 120).trim().toLowerCase();
       const password = typeof body.password === 'string' ? body.password : '';
       const confirmPassword = typeof body.confirm_password === 'string' ? body.confirm_password : null;
+
+      const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').toString().split(',')[0].trim();
+      const regRateKey = `reg:${ip}`;
+      checkLoginRateLimit(regRateKey);
+
+      if (!/^[A-Z0-9]{8}$/.test(churchCode)) {
+        recordLoginFailure(regRateKey);
+        throw new HttpError(400, 'Congregación no encontrada. Ingresa el código válido de 8 caracteres.', 'CHURCH_NOT_FOUND');
+      }
+
+      const church = db.prepare(
+        'SELECT id, slug, name, full_name, active FROM churches WHERE UPPER(code) = ? AND active = 1'
+      ).get(churchCode);
+      if (!church) {
+        recordLoginFailure(regRateKey);
+        throw new HttpError(403, 'Congregación no encontrada. Verifica el código con tu líder.', 'CHURCH_NOT_FOUND');
+      }
+      clearLoginFailure(regRateKey);
 
       if (fullName.length < 2) {
         throw new HttpError(400, 'Escribe tu nombre completo.');
@@ -243,9 +285,9 @@ export async function handleApiRequest(req, res, url, ctx) {
 
       const now = new Date().toISOString();
       const info = db.prepare(
-        `INSERT INTO users (username, email, password_hash, full_name, role, active, created_at)
-         VALUES (?, ?, ?, ?, 'maestro', 1, ?)`
-      ).run(username, email, hashPassword(password), fullName, now);
+        `INSERT INTO users (username, email, password_hash, full_name, role, active, church_id, created_at)
+         VALUES (?, ?, ?, ?, 'maestro', 1, ?, ?)`
+      ).run(username, email, hashPassword(password), fullName, church.id, now);
 
       const newUser = {
         id: Number(info.lastInsertRowid),
@@ -254,6 +296,10 @@ export async function handleApiRequest(req, res, url, ctx) {
         full_name: fullName,
         role: 'maestro',
         active: true,
+        church_id: church.id,
+        church_slug: church.slug,
+        church_name: church.name,
+        church_full_name: church.full_name,
         created_at: now,
       };
       const session = createSession(db, newUser.id, req);
@@ -294,23 +340,39 @@ export async function handleApiRequest(req, res, url, ctx) {
       return sendJson(res, 200, { ok: true });
     }
 
+    // Church permanent code (read-only, visible only to leaders: lider & lider_ed)
+    if (method === 'GET' && pathname === '/api/church') {
+      requireAnyLeader(user);
+      const church = db.prepare(
+        'SELECT id, slug, name, full_name, code, active, created_at FROM churches WHERE id = ?'
+      ).get(user.church_id);
+      if (!church) throw new HttpError(404, 'Congregación no encontrada.');
+      return sendJson(res, 200, { church: { ...church, active: Boolean(church.active) } });
+    }
+
     if (method === 'POST' && pathname === '/api/categories') {
-      if (user.role !== 'lider') throw new HttpError(403, 'Solo la líder puede crear clases.');
+      requireLeader(user);
       const body = await readJsonBody(req);
       const name = String(body.name || '').trim().slice(0, 60);
       if (!name) throw new HttpError(400, 'Escribe el nombre de la clase.');
-      if (db.prepare('SELECT id FROM categories WHERE LOWER(name) = LOWER(?)').get(name)) throw new HttpError(409, 'Ya existe una clase con ese nombre.');
-      const info = db.prepare('INSERT INTO categories (slug, name, description, color, sort_order) VALUES (?, ?, ?, ?, ?)')
-        .run(`clase-${Date.now()}`, name, String(body.description || '').trim().slice(0, 120), '#0F766E', 100);
-      const insert = db.prepare('INSERT INTO lessons (category_id, year, month, sunday_date, week_index, updated_at) VALUES (?, 2027, ?, ?, ?, ?)');
+      if (db.prepare('SELECT id FROM categories WHERE LOWER(name) = LOWER(?) AND church_id = ?').get(name, user.church_id)) {
+        throw new HttpError(409, 'Ya existe una clase con ese nombre.');
+      }
+      const info = db.prepare('INSERT INTO categories (slug, name, description, color, sort_order, church_id) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(`clase-${Date.now()}`, name, String(body.description || '').trim().slice(0, 120), '#0F766E', 100, user.church_id);
       const now = new Date().toISOString();
-      for (const s of getSundaysOfYear(2027)) insert.run(Number(info.lastInsertRowid), s.month, s.date, s.weekIndex, now);
+      const sundays = getSundaysOfYear(2027);
+      const rows = sundays.map((s) => [Number(info.lastInsertRowid), 2027, s.month, s.date, s.weekIndex, now]);
+      db.prepare(
+        `INSERT INTO lessons (category_id, year, month, sunday_date, week_index, updated_at)
+         VALUES ${rows.map(() => '(?, ?, ?, ?, ?, ?)').join(', ')}`
+      ).run(...rows.flat());
       return sendJson(res, 201, { ok: true });
     }
 
-    // Categories summary (Screen 2)
+    // Categories / Classes summary (Screen 2)
     if (method === 'GET' && pathname === '/api/categories') {
-      const isLeader = user.role === 'lider';
+      const isLeader = isAnyLeader(user);
       const rows = isLeader
         ? db.prepare(
             `SELECT c.id, c.slug, c.name, c.description, c.color, c.sort_order,
@@ -322,9 +384,10 @@ export async function handleApiRequest(req, res, url, ctx) {
                     SUM(CASE WHEN l.maestro_id IS NULL THEN 1 ELSE 0 END) AS sin_asignar
              FROM categories c
              LEFT JOIN lessons l ON l.category_id = c.id
+             WHERE c.church_id = ?
              GROUP BY c.id
              ORDER BY c.sort_order ASC`
-          ).all()
+          ).all(user.church_id)
         : db.prepare(
             `SELECT c.id, c.slug, c.name, c.description, c.color, c.sort_order,
                     COUNT(l.id) AS total,
@@ -334,9 +397,10 @@ export async function handleApiRequest(req, res, url, ctx) {
                     SUM(CASE WHEN l.estado = 'borrador' THEN 1 ELSE 0 END) AS borrador
              FROM categories c
              JOIN lessons l ON l.category_id = c.id AND (l.maestro_id = ? OR l.maestro_id IS NULL)
+             WHERE c.church_id = ?
              GROUP BY c.id
              ORDER BY c.sort_order ASC`
-          ).all(user.id);
+          ).all(user.id, user.church_id);
 
       const categories = rows.map((r) => ({
         ...r,
@@ -356,24 +420,24 @@ export async function handleApiRequest(req, res, url, ctx) {
             `SELECT l.id, l.sunday_date, l.tema, l.estado, c.name AS category_name, c.color AS category_color
              FROM lessons l
              JOIN categories c ON c.id = l.category_id
-             WHERE l.sunday_date >= ? AND l.estado = 'enviada'
+             WHERE c.church_id = ? AND l.sunday_date >= ? AND l.estado = 'enviada'
              ORDER BY l.sunday_date ASC, c.sort_order ASC
              LIMIT 1`
-          ).get(todayIso)
+          ).get(user.church_id, todayIso)
         : db.prepare(
             `SELECT l.id, l.sunday_date, l.tema, l.estado, c.name AS category_name, c.color AS category_color
              FROM lessons l
              JOIN categories c ON c.id = l.category_id
-             WHERE (l.maestro_id = ? OR l.maestro_id IS NULL) AND l.estado != 'aprobada'
+             WHERE c.church_id = ? AND (l.maestro_id = ? OR l.maestro_id IS NULL) AND l.estado != 'aprobada'
              ORDER BY CASE WHEN l.estado = 'con_observaciones' THEN 0 ELSE 1 END, l.sunday_date ASC
              LIMIT 1`
-          ).get(user.id);
+          ).get(user.church_id, user.id);
 
       return sendJson(res, 200, {
         year: APP_YEAR,
         categories,
         nextLesson: nextLesson || null,
-        pendingReviewCount: isLeader ? countPendingReview(db) : 0,
+        pendingReviewCount: isLeader ? countPendingReview(db, user.church_id) : 0,
       });
     }
 
@@ -383,16 +447,16 @@ export async function handleApiRequest(req, res, url, ctx) {
       const catId = parseIntId(monthsMatch[1]);
       if (!catId) throw new HttpError(400, 'Categoría inválida.');
 
-      const category = db.prepare('SELECT * FROM categories WHERE id = ?').get(catId);
+      const category = db.prepare('SELECT * FROM categories WHERE id = ? AND church_id = ?').get(catId, user.church_id);
       if (!category) throw new HttpError(404, 'Categoría no encontrada.');
 
-      const isLeader = user.role === 'lider';
+      const isLeader = isAnyLeader(user);
       if (!isLeader) {
         const assignedCount = db.prepare(
           'SELECT COUNT(*) AS c FROM lessons WHERE category_id = ? AND (maestro_id = ? OR maestro_id IS NULL)'
         ).get(catId, user.id).c;
         if (assignedCount === 0) {
-          throw new HttpError(403, 'No tienes lecciones asignadas en esta categoría.', 'FORBIDDEN');
+          throw new HttpError(403, 'No tienes lecciones asignadas en esta clase.', 'FORBIDDEN');
         }
       }
 
@@ -443,10 +507,10 @@ export async function handleApiRequest(req, res, url, ctx) {
       const month = parseIntId(sundaysMatch[2]);
       if (!catId || !month || month > 12) throw new HttpError(400, 'Parámetros inválidos.');
 
-      const category = db.prepare('SELECT * FROM categories WHERE id = ?').get(catId);
-      if (!category) throw new HttpError(404, 'Categoría no encontrada.');
+      const category = db.prepare('SELECT * FROM categories WHERE id = ? AND church_id = ?').get(catId, user.church_id);
+      if (!category) throw new HttpError(404, 'Clase no encontrada.');
 
-      const isLeader = user.role === 'lider';
+      const isLeader = isAnyLeader(user);
       const lessons = isLeader
         ? db.prepare(
             `SELECT l.id, l.category_id, l.month, l.sunday_date, l.week_index, l.tema, l.estado,
@@ -494,19 +558,24 @@ export async function handleApiRequest(req, res, url, ctx) {
       const lessonId = parseIntId(lessonMatch[1]);
       if (!lessonId) throw new HttpError(400, 'ID de lección inválido.');
 
-      const raw = db.prepare('SELECT id, maestro_id FROM lessons WHERE id = ?').get(lessonId);
+      const raw = db.prepare(
+        `SELECT l.id, l.maestro_id, c.church_id
+         FROM lessons l
+         JOIN categories c ON c.id = l.category_id
+         WHERE l.id = ?`
+      ).get(lessonId);
       assertCanViewLesson(user, raw);
 
       const lesson = formatLessonDetail(db, lessonId);
-      const teachers = user.role === 'lider'
-        ? db.prepare("SELECT id, full_name, username, active FROM users WHERE role = 'maestro' ORDER BY active DESC, full_name ASC").all()
+      const teachers = isLessonLeader(user)
+        ? db.prepare("SELECT id, full_name, username, active FROM users WHERE role = 'maestro' AND church_id = ? ORDER BY active DESC, full_name ASC").all(user.church_id)
             .map((t) => ({ ...t, active: Boolean(t.active) }))
         : undefined;
 
       return sendJson(res, 200, {
         lesson,
         teachers,
-        pendingReviewCount: user.role === 'lider' ? countPendingReview(db) : 0,
+        pendingReviewCount: isAnyLeader(user) ? countPendingReview(db, user.church_id) : 0,
       });
     }
 
@@ -515,7 +584,12 @@ export async function handleApiRequest(req, res, url, ctx) {
       const lessonId = parseIntId(lessonMatch[1]);
       if (!lessonId) throw new HttpError(400, 'ID de lección inválido.');
 
-      const existing = db.prepare('SELECT * FROM lessons WHERE id = ?').get(lessonId);
+      const existing = db.prepare(
+        `SELECT l.*, c.church_id
+         FROM lessons l
+         JOIN categories c ON c.id = l.category_id
+         WHERE l.id = ?`
+      ).get(lessonId);
       assertCanEditLessonContent(user, existing);
 
       const body = await readJsonBody(req);
@@ -578,7 +652,12 @@ export async function handleApiRequest(req, res, url, ctx) {
       const lessonId = parseIntId(submitMatch[1]);
       if (!lessonId) throw new HttpError(400, 'ID de lección inválido.');
 
-      const existing = db.prepare('SELECT * FROM lessons WHERE id = ?').get(lessonId);
+      const existing = db.prepare(
+        `SELECT l.*, c.church_id
+         FROM lessons l
+         JOIN categories c ON c.id = l.category_id
+         WHERE l.id = ?`
+      ).get(lessonId);
       assertCanEditLessonContent(user, existing);
 
       if (existing.estado === 'aprobada') {
@@ -610,7 +689,7 @@ export async function handleApiRequest(req, res, url, ctx) {
 
       return sendJson(res, 200, {
         lesson: formatLessonDetail(db, lessonId),
-        pendingReviewCount: user.role === 'lider' ? countPendingReview(db) : 0,
+        pendingReviewCount: user.role === 'lider' ? countPendingReview(db, user.church_id) : 0,
       });
     }
 
@@ -621,8 +700,16 @@ export async function handleApiRequest(req, res, url, ctx) {
       const lessonId = parseIntId(reviewLessonMatch[1]);
       if (!lessonId) throw new HttpError(400, 'ID de lección inválido.');
 
-      const existing = db.prepare('SELECT * FROM lessons WHERE id = ?').get(lessonId);
+      const existing = db.prepare(
+        `SELECT l.*, c.church_id
+         FROM lessons l
+         JOIN categories c ON c.id = l.category_id
+         WHERE l.id = ?`
+      ).get(lessonId);
       if (!existing) throw new HttpError(404, 'La lección no existe.');
+      if (user.church_id && existing.church_id !== user.church_id) {
+        throw new HttpError(403, 'Esta lección pertenece a otra iglesia.');
+      }
 
       const body = await readJsonBody(req);
       const action = cleanText(body.action, 40);
@@ -671,7 +758,7 @@ export async function handleApiRequest(req, res, url, ctx) {
 
       return sendJson(res, 200, {
         lesson: formatLessonDetail(db, lessonId),
-        pendingReviewCount: countPendingReview(db),
+        pendingReviewCount: countPendingReview(db, user.church_id),
       });
     }
 
@@ -681,7 +768,12 @@ export async function handleApiRequest(req, res, url, ctx) {
       const lessonId = parseIntId(uploadPhotoMatch[1]);
       if (!lessonId) throw new HttpError(400, 'ID de lección inválido.');
 
-      const existing = db.prepare('SELECT id, maestro_id, estado FROM lessons WHERE id = ?').get(lessonId);
+      const existing = db.prepare(
+        `SELECT l.id, l.maestro_id, l.estado, c.church_id
+         FROM lessons l
+         JOIN categories c ON c.id = l.category_id
+         WHERE l.id = ?`
+      ).get(lessonId);
       assertCanEditLessonContent(user, existing);
 
       const buf = await readRawBody(req, MAX_IMAGE_BYTES);
@@ -733,9 +825,10 @@ export async function handleApiRequest(req, res, url, ctx) {
       if (!photoId) throw new HttpError(400, 'ID de foto inválido.');
 
       const photo = db.prepare(
-        `SELECT p.*, l.maestro_id, l.estado
+        `SELECT p.*, l.maestro_id, l.estado, c.church_id
          FROM lesson_photos p
          JOIN lessons l ON l.id = p.lesson_id
+         JOIN categories c ON c.id = l.category_id
          WHERE p.id = ?`
       ).get(photoId);
 
@@ -767,16 +860,16 @@ export async function handleApiRequest(req, res, url, ctx) {
       }
     }
 
-    // Review Panel (Screen 6 — Leader only)
+    // Review Panel (Screen 6 — Leader & Líder ED read-only)
     if (method === 'GET' && pathname === '/api/review') {
-      requireLeader(user);
+      requireAnyLeader(user);
 
       const estadoParam = url.searchParams.get('estado') || 'enviada';
       const categoryId = parseIntId(url.searchParams.get('category_id'));
       const maestroId = parseIntId(url.searchParams.get('maestro_id'));
 
-      const where = [];
-      const params = [];
+      const where = ['c.church_id = ?'];
+      const params = [user.church_id];
 
       if (estadoParam !== 'todas') {
         if (!VALID_STATUSES.includes(estadoParam)) {
@@ -812,15 +905,17 @@ export async function handleApiRequest(req, res, url, ctx) {
 
       const countsRow = db.prepare(
         `SELECT
-           SUM(CASE WHEN estado = 'enviada' THEN 1 ELSE 0 END) AS enviada,
-           SUM(CASE WHEN estado = 'con_observaciones' THEN 1 ELSE 0 END) AS con_observaciones,
-           SUM(CASE WHEN estado = 'aprobada' THEN 1 ELSE 0 END) AS aprobada,
-           SUM(CASE WHEN estado = 'borrador' THEN 1 ELSE 0 END) AS borrador
-         FROM lessons`
-      ).get();
+           SUM(CASE WHEN l.estado = 'enviada' THEN 1 ELSE 0 END) AS enviada,
+           SUM(CASE WHEN l.estado = 'con_observaciones' THEN 1 ELSE 0 END) AS con_observaciones,
+           SUM(CASE WHEN l.estado = 'aprobada' THEN 1 ELSE 0 END) AS aprobada,
+           SUM(CASE WHEN l.estado = 'borrador' THEN 1 ELSE 0 END) AS borrador
+         FROM lessons l
+         JOIN categories c ON c.id = l.category_id
+         WHERE c.church_id = ?`
+      ).get(user.church_id);
 
-      const categories = db.prepare('SELECT id, name, color FROM categories ORDER BY sort_order ASC').all();
-      const teachers = db.prepare("SELECT id, full_name, active FROM users WHERE role = 'maestro' ORDER BY full_name ASC").all()
+      const categories = db.prepare('SELECT id, name, color FROM categories WHERE church_id = ? ORDER BY sort_order ASC').all(user.church_id);
+      const teachers = db.prepare("SELECT id, full_name, active FROM users WHERE role = 'maestro' AND church_id = ? ORDER BY full_name ASC").all(user.church_id)
         .map((t) => ({ ...t, active: Boolean(t.active) }));
 
       return sendJson(res, 200, {
@@ -836,9 +931,9 @@ export async function handleApiRequest(req, res, url, ctx) {
       });
     }
 
-    // Teachers management (Screen 7 — Leader only)
+    // Teachers management (Screen 7 — view for lider & lider_ed; mutations for lider only)
     if (method === 'GET' && pathname === '/api/teachers') {
-      requireLeader(user);
+      requireAnyLeader(user);
       const teachers = db.prepare(
         `SELECT u.id, u.username, u.full_name, u.active, u.created_at,
                 COUNT(l.id) AS assigned_count,
@@ -847,10 +942,10 @@ export async function handleApiRequest(req, res, url, ctx) {
                 SUM(CASE WHEN l.estado = 'con_observaciones' THEN 1 ELSE 0 END) AS observed_count
          FROM users u
          LEFT JOIN lessons l ON l.maestro_id = u.id
-         WHERE u.role = 'maestro'
+         WHERE u.role = 'maestro' AND u.church_id = ?
          GROUP BY u.id
          ORDER BY u.active DESC, u.full_name ASC`
-      ).all().map((t) => ({
+      ).all(user.church_id).map((t) => ({
         ...t,
         active: Boolean(t.active),
         assigned_count: Number(t.assigned_count || 0),
@@ -859,7 +954,7 @@ export async function handleApiRequest(req, res, url, ctx) {
         observed_count: Number(t.observed_count || 0),
       }));
 
-      const categories = db.prepare('SELECT id, name, color FROM categories ORDER BY sort_order ASC').all();
+      const categories = db.prepare('SELECT id, name, color FROM categories WHERE church_id = ? ORDER BY sort_order ASC').all(user.church_id);
       return sendJson(res, 200, { teachers, categories, year: APP_YEAR });
     }
 
@@ -883,9 +978,9 @@ export async function handleApiRequest(req, res, url, ctx) {
 
       const now = new Date().toISOString();
       const info = db.prepare(
-        `INSERT INTO users (username, password_hash, full_name, role, active, created_at)
-         VALUES (?, ?, ?, 'maestro', 1, ?)`
-      ).run(username, hashPassword(password), fullName, now);
+        `INSERT INTO users (username, password_hash, full_name, role, active, church_id, created_at)
+         VALUES (?, ?, ?, 'maestro', 1, ?, ?)`
+      ).run(username, hashPassword(password), fullName, user.church_id, now);
 
       return sendJson(res, 201, {
         teacher: {
@@ -909,7 +1004,7 @@ export async function handleApiRequest(req, res, url, ctx) {
       const teacherId = parseIntId(teacherMatch[1]);
       if (!teacherId) throw new HttpError(400, 'ID de maestro inválido.');
 
-      const teacher = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'maestro'").get(teacherId);
+      const teacher = db.prepare("SELECT * FROM users WHERE id = ? AND role = 'maestro' AND church_id = ?").get(teacherId, user.church_id);
       if (!teacher) throw new HttpError(404, 'Maestro no encontrado.');
 
       const body = await readJsonBody(req);
@@ -959,8 +1054,8 @@ export async function handleApiRequest(req, res, url, ctx) {
       const categoryId = parseIntId(url.searchParams.get('category_id'));
       const month = parseIntId(url.searchParams.get('month'));
 
-      const where = [];
-      const params = [];
+      const where = ['c.church_id = ?'];
+      const params = [user.church_id];
       if (categoryId) {
         where.push('l.category_id = ?');
         params.push(categoryId);
@@ -969,7 +1064,7 @@ export async function handleApiRequest(req, res, url, ctx) {
         where.push('l.month = ?');
         params.push(month);
       }
-      const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+      const whereSql = `WHERE ${where.join(' AND ')}`;
 
       const lessons = db.prepare(
         `SELECT l.id, l.category_id, l.month, l.sunday_date, l.tema, l.estado, l.maestro_id,
@@ -992,7 +1087,7 @@ export async function handleApiRequest(req, res, url, ctx) {
       const maestroId = body.maestro_id === null || body.maestro_id === '' ? null : parseIntId(body.maestro_id);
 
       if (maestroId !== null) {
-        const t = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'maestro'").get(maestroId);
+        const t = db.prepare("SELECT id FROM users WHERE id = ? AND role = 'maestro' AND church_id = ?").get(maestroId, user.church_id);
         if (!t) throw new HttpError(404, 'El maestro no existe.');
       }
 
@@ -1005,12 +1100,14 @@ export async function handleApiRequest(req, res, url, ctx) {
         const placeholders = ids.map(() => '?').join(',');
         const info = db.prepare(
           `UPDATE lessons SET maestro_id = ?, updated_at = ?, updated_by_id = ?
-           WHERE id IN (${placeholders})`
-        ).run(maestroId, now, user.id, ...ids);
+           WHERE id IN (${placeholders}) AND category_id IN (SELECT id FROM categories WHERE church_id = ?)`
+        ).run(maestroId, now, user.id, ...ids, user.church_id);
         updated = Number(info.changes || 0);
       } else {
         const categoryId = parseIntId(body.category_id);
         if (!categoryId) throw new HttpError(400, 'Selecciona una categoría.');
+        const catCheck = db.prepare('SELECT id FROM categories WHERE id = ? AND church_id = ?').get(categoryId, user.church_id);
+        if (!catCheck) throw new HttpError(404, 'La categoría no pertenece a tu iglesia.');
         const months = Array.isArray(body.months)
           ? body.months.map(parseIntId).filter((m) => m && m >= 1 && m <= 12)
           : [];

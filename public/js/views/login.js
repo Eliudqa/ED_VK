@@ -2,7 +2,7 @@ import { api } from '../api.js';
 import { isStandalonePwa } from '../components/installModal.js';
 import { icons } from '../utils.js';
 
-export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
+export function renderLogin(root, { onLogin, onInstallClick }) {
   const showInstall = !isStandalonePwa();
   let mode = 'login'; // 'login' | 'register'
 
@@ -11,9 +11,12 @@ export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
       <div class="login-page">
         <div class="login-card">
           <div class="login-brand">
-            <img src="/icons/logo-ipuc.png" alt="Iglesia Pentecostal Unida de Colombia">
-            <h1>Lecciones</h1>
-            <p>Escuela Dominical · IPUC · Año 2027</p>
+            <div class="login-logos">
+              <img src="/icons/logo-ipuc.png" alt="Iglesia Pentecostal Unida de Colombia" class="login-logo-ipuc">
+              <img src="/icons/ninos-ed.png" alt="Lucas y Edith · Escuela Dominical" class="login-logo-kids">
+            </div>
+            <h1>Lecciones 2027</h1>
+            <p>Escuela Dominical · IPUC</p>
           </div>
 
           <div class="auth-tabs" role="tablist">
@@ -60,6 +63,22 @@ export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
           ` : `
             <form id="register-form" novalidate>
               <div class="field">
+                <label for="reg-church-code">Código de congregación</label>
+                <input
+                  id="reg-church-code"
+                  class="input church-code-input"
+                  type="text"
+                  maxlength="8"
+                  autocomplete="off"
+                  autocapitalize="characters"
+                  autocorrect="off"
+                  spellcheck="false"
+                  placeholder="Ej. A3B7K9M2"
+                  required
+                >
+                <div class="field-hint">Código de 8 caracteres que te entrega la líder de tu congregación.</div>
+              </div>
+              <div class="field">
                 <label for="reg-name">Nombre completo</label>
                 <input id="reg-name" class="input" type="text" autocomplete="name" placeholder="Ej. María López" required>
               </div>
@@ -95,6 +114,17 @@ export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
             </div>
           ` : ''}
 
+          <details class="support-box">
+            <summary>Información y contacto del creador</summary>
+            <div class="support-body">
+              <p>¿Tienes dudas, quejas o sugerencias sobre la app? Comunícate con:</p>
+              <div class="support-author">Eliud Samuel Quiroz</div>
+              <div class="support-links">
+                <a href="mailto:eliudsamuel123@gmail.com?subject=Soporte%20Lecciones%202027">eliudsamuel123@gmail.com</a>
+                <a href="https://wa.me/573024535524?text=Hola%20Eliud%2C%20te%20escribo%20sobre%20la%20app%20Lecciones%202027" target="_blank" rel="noopener noreferrer">Tel / WhatsApp: 3024535524</a>
+              </div>
+            </div>
+          </details>
         </div>
       </div>
     `;
@@ -119,17 +149,9 @@ export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
 
     root.querySelector('#login-install-btn')?.addEventListener('click', onInstallClick);
 
-    root.querySelectorAll('.demo-chip').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const u = root.querySelector('#login-username');
-        const p = root.querySelector('#login-password');
-        if (u && p) {
-          u.value = chip.dataset.user;
-          p.value = chip.dataset.pass;
-          root.querySelector('#auth-error').style.display = 'none';
-          p.focus();
-        }
-      });
+    const codeInput = root.querySelector('#reg-church-code');
+    codeInput?.addEventListener('input', () => {
+      codeInput.value = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
     });
 
     root.querySelector('#login-form')?.addEventListener('submit', async (e) => {
@@ -157,6 +179,7 @@ export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
     root.querySelector('#register-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       root.querySelector('#auth-error').style.display = 'none';
+      const church_code = root.querySelector('#reg-church-code').value.trim().toUpperCase();
       const full_name = root.querySelector('#reg-name').value.trim();
       const email = root.querySelector('#reg-email').value.trim().toLowerCase();
       const username = root.querySelector('#reg-user').value.trim().toLowerCase();
@@ -164,6 +187,9 @@ export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
       const confirm_password = root.querySelector('#reg-pass-confirm').value;
       const btn = root.querySelector('#reg-submit');
 
+      if (!/^[A-Z0-9]{8}$/.test(church_code)) {
+        return showErr('Congregación no encontrada. Ingresa el código válido de 8 caracteres.');
+      }
       if (full_name.length < 2) return showErr('Escribe tu nombre completo.');
       if (!username && !email) return showErr('Escribe un nombre de usuario o un correo.');
       if (password.length < 6) return showErr('La contraseña debe tener al menos 6 caracteres.');
@@ -173,6 +199,7 @@ export function renderLogin(root, { showDemoHint, onLogin, onInstallClick }) {
       btn.textContent = 'Creando cuenta…';
       try {
         const data = await api.post('/api/auth/register', {
+          church_code,
           full_name,
           email,
           username,

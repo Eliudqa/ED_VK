@@ -1,5 +1,22 @@
+import crypto from 'node:crypto';
+
 export const MAX_JSON_BYTES = 1024 * 1024; // 1 MB
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB (Vercel admite 4.5 MB por petición)
+
+const CHURCH_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+export function normalizeChurchCode(raw) {
+  return cleanText(raw, 24).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+export function generateChurchCode(length = 8) {
+  const bytes = crypto.randomBytes(length);
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += CHURCH_CODE_ALPHABET[bytes[i] % CHURCH_CODE_ALPHABET.length];
+  }
+  return out;
+}
 
 export const LESSON_TEXT_FIELDS = [
   'tema',

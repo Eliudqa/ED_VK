@@ -106,15 +106,26 @@ function setHeader({ title, subtitle = '', back = null }) {
   }
   if (backBtn) backBtn.style.display = back ? 'inline-flex' : 'none';
   if (miniLogo) miniLogo.style.display = back ? 'none' : 'block';
-  document.title = title && title !== 'Lecciones'
-    ? `${title} · Lecciones`
-    : 'Lecciones — Escuela Dominical 2027';
+  document.title = title && title !== 'Lecciones 2027'
+    ? `${title} · Lecciones 2027`
+    : `Lecciones 2027 — Escuela Dominical ${currentUser?.church_full_name || 'IPUC Villa Katanga'}`;
+}
+
+function isAnyLeaderRole(user) {
+  return Boolean(user && (user.role === 'lider' || user.role === 'lider_ed'));
+}
+
+function roleDisplayName(role) {
+  if (role === 'lider') return 'Líder de lecciones';
+  if (role === 'lider_ed') return 'Líder ED';
+  return 'Maestro';
 }
 
 function renderShell(activeSection) {
-  const isLeader = currentUser.role === 'lider';
+  const isLeader = isAnyLeaderRole(currentUser);
+  const churchFull = currentUser.church_full_name || 'IPUC Villa Katanga';
   const navItems = [
-    { key: 'home', label: 'Categorías', short: 'Inicio', hash: '#/', icon: icons.home },
+    { key: 'home', label: 'Clases', short: 'Inicio', hash: '#/', icon: icons.home },
     ...(isLeader
       ? [
           { key: 'review', label: 'Por revisar', short: 'Revisar', hash: '#/review', icon: icons.review, badge: true },
@@ -128,10 +139,10 @@ function renderShell(activeSection) {
     <div class="app-shell">
       <aside class="sidebar">
         <div class="sidebar-brand">
-          <img src="/icons/logo-ipuc.png" alt="IPUC · Lecciones">
+          <img src="/icons/logo-ipuc.png" alt="${esc(churchFull)}">
           <div>
-            <div class="sidebar-brand-title">Lecciones</div>
-            <div class="sidebar-brand-sub">Escuela Dominical · IPUC</div>
+            <div class="sidebar-brand-title">Lecciones 2027</div>
+            <div class="sidebar-brand-sub">Escuela Dominical ${esc(churchFull)}</div>
           </div>
         </div>
         <nav class="sidebar-nav" aria-label="Menú principal">
@@ -145,7 +156,10 @@ function renderShell(activeSection) {
         </nav>
         <div class="sidebar-user">
           <div class="sidebar-user-name">${esc(currentUser.full_name)}</div>
-          <div class="sidebar-user-role">${isLeader ? 'Líder (administradora)' : 'Maestro'} · @${esc(currentUser.username)}</div>
+          <div class="sidebar-user-role">${esc(roleDisplayName(currentUser.role))} · @${esc(currentUser.username)}</div>
+          <button type="button" id="sidebar-logout-btn" class="btn btn-danger-outline btn-block btn-sm" style="margin-top:10px;">
+            ${icons.logout} Cerrar sesión
+          </button>
         </div>
       </aside>
 
@@ -155,9 +169,9 @@ function renderShell(activeSection) {
             <button type="button" id="topbar-back-btn" class="icon-btn" style="display:none;" aria-label="Volver">
               ${icons.back}
             </button>
-            <img id="topbar-mini-logo" class="topbar-brand-mini" src="/icons/logo-ipuc.png" alt="IPUC · Lecciones">
+            <img id="topbar-mini-logo" class="topbar-brand-mini" src="/icons/logo-ipuc.png" alt="${esc(churchFull)}">
             <div class="topbar-title-wrap">
-              <h1 id="topbar-title" class="topbar-title">Lecciones</h1>
+              <h1 id="topbar-title" class="topbar-title">Lecciones 2027</h1>
               <p id="topbar-subtitle" class="topbar-subtitle" style="display:none;"></p>
             </div>
             <div class="topbar-actions">
@@ -183,6 +197,8 @@ function renderShell(activeSection) {
     </div>
   `;
 
+  appRoot.querySelector('#sidebar-logout-btn').addEventListener('click', logout);
+
   appRoot.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => navigate(btn.dataset.nav));
   });
@@ -195,9 +211,19 @@ function renderShell(activeSection) {
   appRoot.querySelector('#topbar-install-btn')?.addEventListener('click', handleInstallClick);
 }
 
+async function logout() {
+  try {
+    await api.post('/api/auth/logout', {});
+  } catch {
+    // ignore network error
+  }
+  showToast('Sesión cerrada.', 'info');
+  showLoginScreen();
+}
+
 function showLoginScreen() {
   currentUser = null;
-  document.title = 'Iniciar sesión · Lecciones';
+  document.title = 'Iniciar sesión · Lecciones 2027';
   renderLogin(appRoot, {
     showDemoHint,
     onInstallClick: handleInstallClick,
@@ -224,14 +250,15 @@ async function route() {
   }
 
   const hash = window.location.hash || '#/';
-  const isLeader = currentUser.role === 'lider';
+  const isLeader = isAnyLeaderRole(currentUser);
 
   try {
     let m;
 
     if (hash === '#/' || hash === '' || hash === '#') {
+      const churchFull = currentUser.church_full_name || 'IPUC Villa Katanga';
       renderShell('home');
-      setHeader({ title: 'Lecciones', subtitle: 'Escuela Dominical 2027', back: null });
+      setHeader({ title: 'Lecciones 2027', subtitle: `Escuela Dominical ${churchFull}`, back: null });
       await renderCategories(document.getElementById('main-content'), {
         user: currentUser,
         navigate,
@@ -276,8 +303,8 @@ async function route() {
         return;
       }
       renderShell('teachers');
-      setHeader({ title: 'Maestros', subtitle: 'Cuentas y asignaciones de 2027', back: null });
-      await renderTeachers(document.getElementById('main-content'));
+      setHeader({ title: 'Maestros', subtitle: currentUser.role === 'lider_ed' ? 'Consulta de maestros' : 'Cuentas y asignaciones de 2027', back: null });
+      await renderTeachers(document.getElementById('main-content'), { user: currentUser });
     } else if (hash === '#/account') {
       renderShell('account');
       setHeader({ title: 'Mi cuenta', subtitle: currentUser.full_name, back: null });

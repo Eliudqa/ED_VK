@@ -9,35 +9,35 @@ export const CATEGORIES_SEED = [
     slug: 'escogidos-de-cristo',
     name: 'Escogidos de Cristo',
     description: 'Lecciones para jóvenes y preadolescentes',
-    color: '#2E5FA8',
+    color: '#6D28D9',
     sort_order: 1,
   },
   {
     slug: 'corderitos',
     name: 'Corderitos',
     description: 'Primeros pasos en la fe',
-    color: '#C45B7A',
+    color: '#14B8A6',
     sort_order: 2,
   },
   {
     slug: 'luceritos',
     name: 'Luceritos',
     description: 'Aprendiendo a brillar con Jesús',
-    color: '#C9821E',
+    color: '#F59E0B',
     sort_order: 3,
   },
   {
     slug: 'rayos-de-luz',
     name: 'Rayos de Luz',
     description: 'Creciendo en la Palabra',
-    color: '#25855A',
+    color: '#E11D84',
     sort_order: 4,
   },
   {
     slug: 'embajadores',
     name: 'Embajadores',
     description: 'Líderes y mensajeros de Cristo',
-    color: '#6B4E9B',
+    color: '#0077FF',
     sort_order: 5,
   },
 ];
@@ -69,12 +69,22 @@ export function initDatabase(dataDir) {
   db.exec('CREATE TABLE IF NOT EXISTS photo_blobs (storage_name TEXT PRIMARY KEY, data BLOB NOT NULL);');
 
   db.exec(`
+    CREATE TABLE IF NOT EXISTS churches (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      full_name TEXT NOT NULL,
+      code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       username TEXT NOT NULL UNIQUE COLLATE NOCASE,
       password_hash TEXT NOT NULL,
       full_name TEXT NOT NULL,
-      role TEXT NOT NULL CHECK (role IN ('lider', 'maestro')),
+      role TEXT NOT NULL CHECK (role IN ('lider', 'lider_ed', 'maestro')),
       active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
     );
@@ -171,13 +181,67 @@ export function initDatabase(dataDir) {
 
   const now = new Date().toISOString();
 
-  // Seed categories (idempotent)
+  // Seed default church: IPUC Villa Katanga (idempotent)
+  const defaultChurchCode = (process.env.DEFAULT_CHURCH_CODE || 'VK7M4P9R').trim().toUpperCase();
+  db.prepare(
+    `INSERT OR IGNORE INTO churches (slug, name, full_name, code, active, created_at)
+     VALUES ('villa-katanga', 'Villa Katanga', 'IPUC Villa Katanga', ?, 1, ?)`
+  ).run(defaultChurchCode, now);
+  const defaultChurch = db.prepare("SELECT id, slug, name, full_name, code FROM churches WHERE slug = 'villa-katanga'").get();
+  const defaultChurchId = defaultChurch.id;
+
+  // Idempotent migration: add church_id to users & categories and backfill existing rows
+  const userColsAfter = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+  if (!userColsAfter.includes('church_id')) {
+    db.exec('ALTER TABLE users ADD COLUMN church_id INTEGER NULL;');
+  }
+  db.prepare('UPDATE users SET church_id = ? WHERE church_id IS NULL').run(defaultChurchId);
+
+  const catCols = db.prepare('PRAGMA table_info(categories)').all().map((c) => c.name);
+  if (!catCols.includes('church_id')) {
+    db.exec('ALTER TABLE categories ADD COLUMN church_id INTEGER NULL;');
+  }
+  db.prepare('UPDATE categories SET church_id = ? WHERE church_id IS NULL').run(defaultChurchId);
+
+  // Idempotent migration: widen users.role CHECK constraint to allow 'lider_ed'
+  const usersTableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").get()?.sql || '';
+  if (usersTableSql && !usersTableSql.includes('lider_ed')) {
+    db.exec('PRAGMA foreign_keys = OFF;');
+    db.exec(`
+      CREATE TABLE users_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        password_hash TEXT NOT NULL,
+        full_name TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('lider', 'lider_ed', 'maestro')),
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        email TEXT NULL,
+        google_sub TEXT NULL,
+        church_id INTEGER NULL
+      );
+    `);
+    db.exec(`
+      INSERT INTO users_new (id, username, password_hash, full_name, role, active, created_at, email, google_sub, church_id)
+      SELECT id, username, password_hash, full_name, role, active, created_at, email, google_sub, church_id FROM users;
+    `);
+    db.exec('DROP TABLE users;');
+    db.exec('ALTER TABLE users_new RENAME TO users;');
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL;');
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;');
+    db.exec('PRAGMA foreign_keys = ON;');
+    console.log('[Lecciones 2027] Tabla users migrada para soportar rol lider_ed.');
+  }
+
+  // Seed categories (idempotent) & ensure characteristic class colors stay in sync
   const insertCat = db.prepare(
-    `INSERT OR IGNORE INTO categories (slug, name, description, color, sort_order)
-     VALUES (?, ?, ?, ?, ?)`
+    `INSERT OR IGNORE INTO categories (slug, name, description, color, sort_order, church_id)
+     VALUES (?, ?, ?, ?, ?, ?)`
   );
+  const updateCatColor = db.prepare('UPDATE categories SET color = ? WHERE slug = ? AND color != ?');
   for (const cat of CATEGORIES_SEED) {
-    insertCat.run(cat.slug, cat.name, cat.description, cat.color, cat.sort_order);
+    insertCat.run(cat.slug, cat.name, cat.description, cat.color, cat.sort_order, defaultChurchId);
+    updateCatColor.run(cat.color, cat.slug, cat.color);
   }
 
   // Seed all 52 Sundays of 2027 x 5 categories = 260 lessons (idempotent)
@@ -196,28 +260,34 @@ export function initDatabase(dataDir) {
     ).run(...rows.flat());
   }
 
-  // Seed or migrate default Leader account to requested credentials
+  // Seed default Leader accounts (idempotent)
   const leaderUser = (process.env.LEADER_USERNAME || 'yeseaycardi').trim().toLowerCase();
   const leaderPass = process.env.LEADER_PASSWORD || 'yeseaycardi';
   const leaderName = process.env.LEADER_NAME || 'Yese Aycardi (Líder)';
 
-  const leaderCount = db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'lider'").get().c;
-  let leaderId = null;
-  if (leaderCount === 0) {
-    const info = db.prepare(
-      `INSERT INTO users (username, password_hash, full_name, role, active, created_at)
-       VALUES (?, ?, ?, 'lider', 1, ?)`
-    ).run(leaderUser, hashPassword(leaderPass), leaderName, now);
-    leaderId = Number(info.lastInsertRowid);
-    console.log(`[Lecciones] Cuenta de líder creada: usuario "${leaderUser}"`);
-  } else {
-    const oldDefaultLeader = db.prepare("SELECT id FROM users WHERE role = 'lider' AND LOWER(username) = 'lider'").get();
-    if (oldDefaultLeader) {
-      db.prepare('UPDATE users SET username = ?, password_hash = ?, full_name = ? WHERE id = ?')
-        .run(leaderUser, hashPassword(leaderPass), leaderName, oldDefaultLeader.id);
-      console.log(`[Lecciones] Cuenta de líder actualizada a usuario "${leaderUser}"`);
+  const leadersToEnsure = [
+    { username: leaderUser, password: leaderPass, full_name: leaderName, role: 'lider' },
+    { username: 'deisalas', password: process.env.DEISALAS_PASSWORD || 'deisalas', full_name: 'Deibis Salas (Líder)', role: 'lider' },
+    { username: 'anaojeda', password: process.env.ANAOJEDA_PASSWORD || 'anaojeda', full_name: 'Ana Ojeda (Líder ED)', role: 'lider_ed' },
+  ];
+
+  // Migrate legacy default username 'lider' -> yeseaycardi if present
+  const oldDefaultLeader = db.prepare("SELECT id FROM users WHERE role = 'lider' AND LOWER(username) = 'lider'").get();
+  if (oldDefaultLeader) {
+    db.prepare('UPDATE users SET username = ?, password_hash = ?, full_name = ?, church_id = ? WHERE id = ?')
+      .run(leaderUser, hashPassword(leaderPass), leaderName, defaultChurchId, oldDefaultLeader.id);
+    console.log(`[Lecciones 2027] Cuenta de líder actualizada a usuario "${leaderUser}"`);
+  }
+
+  for (const acct of leadersToEnsure) {
+    const existing = db.prepare('SELECT id FROM users WHERE LOWER(username) = ?').get(acct.username.toLowerCase());
+    if (!existing) {
+      db.prepare(
+        `INSERT INTO users (username, password_hash, full_name, role, active, church_id, created_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?)`
+      ).run(acct.username.toLowerCase(), hashPassword(acct.password), acct.full_name, acct.role, defaultChurchId, now);
+      console.log(`[Lecciones 2027] Cuenta creada: ${acct.username} (${acct.role})`);
     }
-    leaderId = db.prepare("SELECT id FROM users WHERE role = 'lider' ORDER BY id LIMIT 1").get().id;
   }
 
   return { db, paths };

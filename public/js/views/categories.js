@@ -2,12 +2,14 @@ import { api } from '../api.js';
 import { esc, formatSundayShort, icons, statusBadge } from '../utils.js';
 
 export async function renderCategories(container, { user, navigate, updateBadge }) {
-  container.innerHTML = `<div class="loading-block"><div class="boot-spinner"></div> Cargando categorías…</div>`;
+  container.innerHTML = `<div class="loading-block"><div class="boot-spinner"></div> Cargando clases…</div>`;
 
   const data = await api.get('/api/categories');
   if (typeof updateBadge === 'function') updateBadge(data.pendingReviewCount || 0);
 
-  const isLeader = user.role === 'lider';
+  const isLessonLeader = user.role === 'lider';
+  const isLeader = user.role === 'lider' || user.role === 'lider_ed';
+  const isEdLeader = user.role === 'lider_ed';
   const totalLessons = data.categories.reduce((acc, c) => acc + c.total, 0);
   const totalApproved = data.categories.reduce((acc, c) => acc + c.aprobadas, 0);
   const totalSubmitted = data.categories.reduce((acc, c) => acc + c.enviadas, 0);
@@ -15,19 +17,23 @@ export async function renderCategories(container, { user, navigate, updateBadge 
   const totalPending = totalLessons - totalApproved;
 
   const firstName = (user.full_name || '').split(' ')[0] || user.username;
+  const churchFull = user.church_full_name || 'IPUC Villa Katanga';
 
   container.innerHTML = `
     <div class="hero-banner">
       <div class="hero-top">
         <div style="min-width:0;">
+          <div class="hero-church-pill">${esc(churchFull)}</div>
           <h2 class="hero-greeting">Hola, ${esc(firstName)}</h2>
           <p class="hero-sub">
-            ${isLeader
-              ? `Resumen general de las ${data.categories.length} clases · ${data.year}`
-              : `Tus lecciones asignadas · Año ${data.year}`}
+            ${isEdLeader
+              ? `Supervisión de las ${data.categories.length} clases`
+              : (isLessonLeader
+                ? `Resumen general de las ${data.categories.length} clases`
+                : `Tus lecciones asignadas`)}
           </p>
         </div>
-        <img src="/icons/ninos-ed.png" alt="Escuela Dominical" class="hero-kids">
+        <img src="/icons/ninos-ed.png" alt="Lucas y Edith · Escuela Dominical" class="hero-kids">
       </div>
       <div class="hero-stats">
         <div class="hero-stat">
@@ -66,7 +72,7 @@ export async function renderCategories(container, { user, navigate, updateBadge 
     ` : ''}
 
     <div class="section-header">
-      <h3 class="section-title">${isLeader ? 'Categorías (5)' : 'Mis categorías'}</h3>
+      <h3 class="section-title">${isLeader ? `Clases (${data.categories.length})` : 'Mis clases'}</h3>
       <span style="font-size:12.5px;color:var(--ink-muted);">${totalLessons} lecciones</span>
     </div>
 
@@ -74,7 +80,7 @@ export async function renderCategories(container, { user, navigate, updateBadge 
       <div class="empty-state">
         ${icons.calendar}
         <h3>Aún no tienes domingos asignados</h3>
-        <p>Cuando la líder te asigne domingos y categorías, aparecerán aquí.</p>
+        <p>Cuando la líder te asigne domingos y clases, aparecerán aquí.</p>
       </div>
     ` : `
       <div class="category-grid">
@@ -110,7 +116,7 @@ export async function renderCategories(container, { user, navigate, updateBadge 
     `}
   `;
 
-  if (isLeader) {
+  if (isLessonLeader) {
     const add = document.createElement('button');
     add.type = 'button';
     add.className = 'btn btn-secondary';

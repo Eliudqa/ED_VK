@@ -10,7 +10,8 @@ import {
   statusBadge,
 } from '../utils.js';
 
-export async function renderTeachers(container) {
+export async function renderTeachers(container, { user = null } = {}) {
+  const canManage = user?.role === 'lider';
   let teachers = [];
   let categories = [];
 
@@ -32,16 +33,18 @@ export async function renderTeachers(container) {
             <strong>${activeCount}</strong> activos de ${teachers.length} maestros
           </div>
         </div>
-        <button type="button" id="new-teacher-btn" class="btn btn-primary btn-sm">
-          ${icons.plus} Nuevo maestro
-        </button>
+        ${canManage ? `
+          <button type="button" id="new-teacher-btn" class="btn btn-primary btn-sm">
+            ${icons.plus} Nuevo maestro
+          </button>
+        ` : ''}
       </div>
 
       ${teachers.length === 0 ? `
         <div class="empty-state">
           ${icons.users}
           <h3>Aún no hay maestros</h3>
-          <p>Crea la primera cuenta de maestro y asígnale domingos de 2027.</p>
+          <p>${canManage ? 'Crea la primera cuenta de maestro y asígnale domingos de 2027.' : 'Cuando los maestros se registren o sean creados, aparecerán aquí.'}</p>
         </div>
       ` : teachers.map((t) => `
         <div class="teacher-card ${t.active ? '' : 'inactive'}">
@@ -62,17 +65,19 @@ export async function renderTeachers(container) {
             ${t.observed_count > 0 ? `<span class="stat-pill" style="color:var(--st-obs-fg);"><strong>${t.observed_count}</strong> ${t.observed_count === 1 ? 'observada' : 'observadas'}</span>` : ''}
           </div>
 
-          <div class="teacher-actions">
-            <button type="button" class="btn btn-primary btn-sm" data-assign="${t.id}">
-              ${icons.calendar} Asignar domingos
-            </button>
-            <button type="button" class="btn btn-secondary btn-sm" data-edit="${t.id}">
-              Editar / Clave
-            </button>
-            <button type="button" class="btn ${t.active ? 'btn-danger-outline' : 'btn-success'} btn-sm" data-toggle="${t.id}">
-              ${t.active ? 'Desactivar' : 'Reactivar'}
-            </button>
-          </div>
+          ${canManage ? `
+            <div class="teacher-actions">
+              <button type="button" class="btn btn-primary btn-sm" data-assign="${t.id}">
+                ${icons.calendar} Asignar domingos
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" data-edit="${t.id}">
+                Editar / Clave
+              </button>
+              <button type="button" class="btn ${t.active ? 'btn-danger-outline' : 'btn-success'} btn-sm" data-toggle="${t.id}">
+                ${t.active ? 'Desactivar' : 'Reactivar'}
+              </button>
+            </div>
+          ` : ''}
         </div>
       `).join('')}
     `;
@@ -234,7 +239,7 @@ export async function renderTeachers(container) {
         </div>
 
         <div class="field">
-          <label for="as-cat">Categoría</label>
+          <label for="as-cat">Clase</label>
           <select id="as-cat" class="select">
             ${categories.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}
           </select>
@@ -248,7 +253,7 @@ export async function renderTeachers(container) {
                 <button type="button" class="month-toggle" data-m="${i + 1}">${esc(ms)}</button>
               `).join('')}
             </div>
-            <div class="field-hint">Si no eliges meses, puedes pulsar “Todo el año” para asignar los 52 domingos de esta categoría.</div>
+            <div class="field-hint">Si no eliges meses, puedes pulsar “Todo el año” para asignar los 52 domingos de esta clase.</div>
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" id="assign-all-year">Todo el año (52)</button>
@@ -361,7 +366,7 @@ export async function renderTeachers(container) {
         el.querySelector('#assign-all-year').addEventListener('click', async () => {
           const ok = await confirmDialog({
             title: 'Asignar todo el año',
-            message: `¿Asignar los 52 domingos de esta categoría a ${teacher.full_name}?`,
+            message: `¿Asignar los 52 domingos de esta clase a ${teacher.full_name}?`,
             confirmText: 'Sí, asignar 52',
           });
           if (!ok) return;

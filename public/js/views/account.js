@@ -1,17 +1,24 @@
 import { api } from '../api.js';
 import { isStandalonePwa } from '../components/installModal.js';
-import { esc, formatBytes, formatDateTime, icons, showToast } from '../utils.js';
+import { esc, icons, showToast } from '../utils.js';
+
+function roleLabel(role) {
+  if (role === 'lider') return 'Líder de lecciones';
+  if (role === 'lider_ed') return 'Líder ED';
+  return 'Maestro';
+}
 
 export async function renderAccount(container, { user, onLogout, onInstallClick }) {
-  const isLeader = user.role === 'lider';
-  let backups = [];
+  const isAnyLeader = user.role === 'lider' || user.role === 'lider_ed';
+  const churchFull = user.church_full_name || 'IPUC Villa Katanga';
+  let church = null;
 
-  if (isLeader) {
+  if (isAnyLeader) {
     try {
-      const res = await api.get('/api/backups');
-      backups = res.backups || [];
+      const res = await api.get('/api/church');
+      church = res.church || null;
     } catch {
-      backups = [];
+      church = null;
     }
   }
 
@@ -25,12 +32,32 @@ export async function renderAccount(container, { user, onLogout, onInstallClick 
           <div style="min-width:0;flex:1;">
             <div style="font-size:18px;font-weight:800;">${esc(user.full_name)}</div>
             <div style="font-size:13.5px;color:var(--ink-secondary);">
-              Usuario: <strong>${esc(user.username)}</strong> ·
-              ${isLeader ? 'Líder (administradora)' : 'Maestro'}
+              Usuario: <strong>${esc(user.username)}</strong> · ${esc(roleLabel(user.role))}
+            </div>
+            <div style="font-size:12.5px;color:var(--brand);font-weight:700;margin-top:2px;">
+              ${esc(churchFull)}
             </div>
           </div>
         </div>
       </div>
+
+      ${isAnyLeader && church ? `
+        <div class="card">
+          <div class="section-header" style="margin-top:0;">
+            <h3 class="section-title">Código de congregación</h3>
+            <span class="cat-fraction">${esc(church.name)}</span>
+          </div>
+          <p style="margin:0 0 12px;font-size:13.5px;color:var(--ink-secondary);">
+            Código permanente de <strong>${esc(church.full_name)}</strong>. Compártelo únicamente con los maestros de tu congregación para que puedan crear su cuenta.
+          </p>
+          <div class="church-code-box">
+            <span id="church-code-value" class="church-code-display">${esc(church.code)}</span>
+            <button type="button" id="copy-church-code-btn" class="btn btn-primary btn-sm">
+              Copiar
+            </button>
+          </div>
+        </div>
+      ` : ''}
 
       <div class="card">
         <div class="section-header" style="margin-top:0;">
@@ -38,8 +65,8 @@ export async function renderAccount(container, { user, onLogout, onInstallClick 
         </div>
         <p style="margin:0 0 12px;font-size:14px;color:var(--ink-secondary);">
           ${isStandalonePwa()
-            ? 'Lecciones ya está instalada en tu dispositivo.'
-            : 'Instala Lecciones en la pantalla de inicio de tu iPhone o Android para abrirla como app.'}
+            ? 'Lecciones 2027 ya está instalada en tu dispositivo.'
+            : 'Instala Lecciones 2027 en la pantalla de inicio de tu iPhone o Android para abrirla como app.'}
         </p>
         <button type="button" id="acc-install-btn" class="btn btn-secondary">
           ${icons.phone} ${isStandalonePwa() ? 'Ver estado' : 'Instalar en mi celular'}
@@ -64,9 +91,22 @@ export async function renderAccount(container, { user, onLogout, onInstallClick 
         </form>
       </div>
 
-      ${isLeader ? `
-        
-      ` : ''}
+      <div class="card">
+        <div class="section-header" style="margin-top:0;">
+          <h3 class="section-title">Información y soporte</h3>
+        </div>
+        <p style="margin:0 0 10px;font-size:13.5px;color:var(--ink-secondary);line-height:1.55;">
+          App desarrollada por <strong>Eliud Samuel Quiroz</strong>. Si tienes dudas, quejas o sugerencias, puedes contactarlo directamente:
+        </p>
+        <div class="support-links" style="margin-top:8px;">
+          <a class="btn btn-secondary btn-sm" href="mailto:eliudsamuel123@gmail.com?subject=Soporte%20Lecciones%202027">
+            eliudsamuel123@gmail.com
+          </a>
+          <a class="btn btn-secondary btn-sm" href="https://wa.me/573024535524?text=Hola%20Eliud%2C%20te%20escribo%20sobre%20la%20app%20Lecciones%202027" target="_blank" rel="noopener noreferrer">
+            WhatsApp / Tel: 3024535524
+          </a>
+        </div>
+      </div>
 
       <div class="card">
         <button type="button" id="logout-btn" class="btn btn-danger-outline btn-block">
@@ -74,6 +114,15 @@ export async function renderAccount(container, { user, onLogout, onInstallClick 
         </button>
       </div>
     `;
+
+    container.querySelector('#copy-church-code-btn')?.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(church.code);
+        showToast(`Código ${church.code} copiado.`, 'success');
+      } catch {
+        showToast(`Código: ${church.code}`, 'info', 4500);
+      }
+    });
 
     container.querySelector('#acc-install-btn')?.addEventListener('click', onInstallClick);
 
@@ -95,22 +144,6 @@ export async function renderAccount(container, { user, onLogout, onInstallClick 
         errBox.style.display = 'block';
       } finally {
         btn.disabled = false;
-      }
-    });
-
-    container.querySelector('#create-backup-btn')?.addEventListener('click', async (e) => {
-      const btn = e.currentTarget;
-      btn.disabled = true;
-      btn.textContent = 'Creando…';
-      try {
-        const res = await api.post('/api/backups', {});
-        backups = res.backups || [];
-        showToast('Respaldo creado correctamente.', 'success');
-        render();
-      } catch (err) {
-        showToast(err.message, 'error');
-        btn.disabled = false;
-        btn.textContent = 'Crear respaldo';
       }
     });
 

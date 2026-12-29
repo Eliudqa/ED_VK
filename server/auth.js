@@ -90,9 +90,12 @@ export function getAuthenticatedUser(db, req) {
 
   const tokenHash = hashToken(token);
   const row = db.prepare(
-    `SELECT u.id, u.username, u.email, u.full_name, u.role, u.active, u.created_at, s.expires_at
+    `SELECT u.id, u.username, u.email, u.full_name, u.role, u.active, u.church_id, u.created_at,
+            ch.slug AS church_slug, ch.name AS church_name, ch.full_name AS church_full_name,
+            s.expires_at
      FROM sessions s
      JOIN users u ON u.id = s.user_id
+     LEFT JOIN churches ch ON ch.id = u.church_id
      WHERE s.token_hash = ?`
   ).get(tokenHash);
 
@@ -116,6 +119,10 @@ export function getAuthenticatedUser(db, req) {
     full_name: row.full_name,
     role: row.role,
     active: Boolean(row.active),
+    church_id: row.church_id || null,
+    church_slug: row.church_slug || 'villa-katanga',
+    church_name: row.church_name || 'Villa Katanga',
+    church_full_name: row.church_full_name || 'IPUC Villa Katanga',
     created_at: row.created_at,
   };
 }
@@ -128,9 +135,29 @@ export function requireAuth(db, req) {
   return user;
 }
 
+export function isAnyLeader(user) {
+  return Boolean(user && (user.role === 'lider' || user.role === 'lider_ed'));
+}
+
+export function isLessonLeader(user) {
+  return Boolean(user && user.role === 'lider');
+}
+
 export function requireLeader(user) {
-  if (!user || user.role !== 'lider') {
-    throw new HttpError(403, 'Esta acción solo está permitida para la líder.', 'FORBIDDEN');
+  if (!isLessonLeader(user)) {
+    throw new HttpError(
+      403,
+      user?.role === 'lider_ed'
+        ? 'Tu cuenta no tiene permiso para hacer este cambio.'
+        : 'Esta acción solo está permitida para la líder de lecciones.',
+      'FORBIDDEN'
+    );
+  }
+}
+
+export function requireAnyLeader(user) {
+  if (!isAnyLeader(user)) {
+    throw new HttpError(403, 'Esta vista solo está permitida para líderes.', 'FORBIDDEN');
   }
 }
 
@@ -143,6 +170,10 @@ export function sanitizeUser(user) {
     full_name: user.full_name,
     role: user.role,
     active: Boolean(user.active),
+    church_id: user.church_id || null,
+    church_slug: user.church_slug || 'villa-katanga',
+    church_name: user.church_name || 'Villa Katanga',
+    church_full_name: user.church_full_name || 'IPUC Villa Katanga',
     created_at: user.created_at,
   };
 }
